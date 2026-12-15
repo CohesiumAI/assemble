@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start"><img src="https://img.shields.io/badge/npx-cohesiumai--assemble-6366f1?style=flat-square" alt="npx cohesiumai-assemble" /></a>
-  <img src="https://img.shields.io/badge/version-1.1.2--beta.6-orange?style=flat-square" alt="v1.1.2-beta.6" />
+  <a href="#quick-start"><img src="https://img.shields.io/badge/npx-cohesiumai--assemble-6366f1?style=flat-square" alt="npx cohesiumai-assemble@beta" /></a>
+  <img src="https://img.shields.io/badge/version-1.1.2--beta.7-orange?style=flat-square" alt="v1.1.2-beta.7" />
   <img src="https://img.shields.io/badge/agents-34-8b5cf6?style=flat-square" alt="34 agents" />
   <img src="https://img.shields.io/badge/platforms-21-3b82f6?style=flat-square" alt="21 platforms" />
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License" />
@@ -20,13 +20,13 @@
 
 ---
 
-> **v1.1.2-beta.6** — Security hardening: generated writes and cleanup now reject linked path components, and local MCP setup completes before optional Windsurf registration. This is a beta release; generated file formats may still change between minor versions. See the [changelog](CHANGELOG.md) before upgrading.
+> **v1.1.2-beta.7** — Preview changes, update with automatic local backups, and undo a generation with one command. See [update and restore](docs/COMMANDS.md#update-and-restore).
 
-[Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Examples](examples/) · [Release process](docs/RELEASING.md)
+[Project status](STATUS.md) · [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Examples](examples/) · [Release process](docs/RELEASING.md)
 
 Assemble turns your IDE into a structured team of 34 senior-level AI specialists — architect, backend, QA, security, product, marketing, and 28 others. You run one command. It generates native config files for Cursor, Claude Code, Copilot, Gemini CLI, and 17 other platforms. No runtime, no daemon, no SDK. Your LLM reads the configs and knows exactly who to be, how to think, and what to deliver.
 
-Type `/go` and describe what you need. That's it.
+Start a new session in your project. Use `$go` in Codex or `/go` in Claude Code, followed by your request.
 
 ## Why Assemble exists
 
@@ -52,7 +52,9 @@ The result: your LLM stops being a generic assistant and starts operating as a c
 
 Think **Terraform for AI agents**: declare the team once, compile to any platform. Switch IDE? Regenerate. Add a tool? Same source, new adapter.
 
-### `/go` — The only command you need
+### Start a mission
+
+The examples below use Claude Code. In Codex, replace `/go` with `$go`. See the [platform guide](docs/PLATFORMS.md) for other tools.
 
 ```
 /go build a REST API for user management
@@ -62,7 +64,7 @@ Think **Terraform for AI agents**: declare the team once, compile to any platfor
 /go create a complete SaaS MVP with auth, billing, and dashboard
 ```
 
-Type `/go` and describe what you need. Jarvis assesses complexity, selects the right agents, and chains them in order. For complex tasks, a spec-driven methodology kicks in: BRAINSTORM → SPECIFY → PLAN → TASKS → IMPLEMENT → CLOSE.
+Jarvis assesses complexity, selects the right agents, and chains them in order. For complex tasks, a spec-driven methodology kicks in: BRAINSTORM → SPECIFY → PLAN → TASKS → IMPLEMENT → CLOSE.
 
 With **YOLO mode** (`yolo: true`), agents execute all steps without pausing for validation. Full traceability is preserved.
 
@@ -115,13 +117,26 @@ For humans: `@professor-x` is also easier to remember than `@product-manager-age
 ### Using NPX (recommended)
 
 ```bash
-npx cohesiumai-assemble
+npx cohesiumai-assemble@beta
 ```
+
+The explicit `@beta` selects the beta channel. Running the command without a channel can install an older version.
+
+### Updating an existing project
+
+```bash
+npx cohesiumai-assemble@beta diff
+npx cohesiumai-assemble@beta --update
+npx cohesiumai-assemble@beta restore --list
+npx cohesiumai-assemble@beta restore <id>
+```
+
+Updates replace changed generated files after saving local copies. Restore refuses to overwrite subsequent edits. Keep the private `.assemble/backups/` directory on your machine. Read the [recovery instructions](docs/COMMANDS.md#update-and-restore) before upgrading.
 
 ### Using Bash (macOS/Linux)
 
 > **Security note:** Piping `curl` into `bash` executes remote code without verification.
-> We recommend using `npx cohesiumai-assemble` instead. If you prefer the bash installer,
+> We recommend using `npx cohesiumai-assemble@beta` instead. If you prefer the bash installer,
 > download and inspect it first:
 
 ```bash
@@ -167,7 +182,7 @@ The interactive installer guides you through:
 ## Quick Demo
 
 ```bash
-$ npx cohesiumai-assemble
+$ npx cohesiumai-assemble@beta
 
 🦸 Assemble — AI Agent Orchestrator
 
@@ -258,7 +273,7 @@ Plus 28 others: fullstack, mobile, DevOps, security, red team, automation, marke
 | Platform | Configuration Files |
 |----------|--------------------|
 | Claude Code (CLI) | `CLAUDE.md` (@imports), `.claude/agents/*/AGENT.md`, `.claude/skills/*/SKILL.md`, `.claude/rules/` |
-| Codex (OpenAI) | `AGENTS.md` |
+| Codex (OpenAI) | `AGENTS.md`, `.agents/skills/`, `.codex/agents/*.toml` |
 | Gemini CLI | `GEMINI.md`, `.gemini/agents/`, `.gemini/skills/`, `.gemini/workflows/` |
 | Auggie | `.augment/commands/*.md` |
 | Pi | `AGENTS.md`, `SYSTEM.md` |
@@ -273,7 +288,7 @@ After installation, a `.assemble.yaml` file is created at the root of your proje
 
 ```yaml
 # Assemble — Project configuration
-version: "1.1.2-beta.6"
+version: "1.1.2-beta.7"
 profile: "custom"                 # startup | enterprise | agency | custom
 langue_equipe: "english"          # Language for agent-to-agent communication
 langue_output: "english"          # Language for produced deliverables
@@ -305,11 +320,11 @@ Profiles provide sensible defaults that can be overridden by explicit config:
 
 **Custom agents:** Drop `AGENT-*.md` files in `.assemble/agents/` — they're auto-discovered and merged during generation. Same slug overrides built-in.
 
-**Custom skills:** Use `npx cohesiumai-assemble import <path>` to copy skill files into `.assemble/skills/`. They're included in the next generation.
+**Custom skills:** Use `npx cohesiumai-assemble@beta import <path>` to copy skill files into `.assemble/skills/`. They're included in the next generation.
 
-**Custom JavaScript adapters:** A project cannot enable these from `.assemble.yaml`. Load adapters from `.assemble/adapters/` only for a trusted project and only for the current command: `npx cohesiumai-assemble --update --allow-plugins`.
+**Custom JavaScript adapters:** A project cannot enable these from `.assemble.yaml`. Load adapters from `.assemble/adapters/` only for a trusted project and only for the current command: `npx cohesiumai-assemble@beta --update --allow-plugins`.
 
-**Windsurf MCP registration:** `mcp: true` generates project-local files only. Writing to the Windsurf user profile is a separate, explicit action: `npx cohesiumai-assemble --update --register-windsurf-mcp`.
+**Windsurf MCP registration:** `mcp: true` generates project-local files only. Writing to the Windsurf user profile is a separate, explicit action: `npx cohesiumai-assemble@beta --update --register-windsurf-mcp`.
 
 For details on MCP server, web search, cross-session memory, metrics, YOLO escalation levels, and governance, see [the full documentation →](docs/)
 
@@ -366,10 +381,10 @@ assemble/
     adapters/           # 21 platform adapters (16 IDE + 5 CLI)
   bin/
     cli.js              # Interactive installer (13-step wizard)
-    doctor.js           # Health check (npx cohesiumai-assemble doctor)
-    diff.js             # Dry run diff (npx cohesiumai-assemble diff)
-    ls.js               # List active config (npx cohesiumai-assemble ls)
-    import.js           # Import skills (npx cohesiumai-assemble import)
+    doctor.js           # Health check (npx cohesiumai-assemble@beta doctor)
+    diff.js             # Dry run diff (npx cohesiumai-assemble@beta diff)
+    ls.js               # List active config (npx cohesiumai-assemble@beta ls)
+    import.js           # Import skills (npx cohesiumai-assemble@beta import)
   tests/
     unit.test.js        # Unit tests for core functions
     snapshot.test.js    # Snapshot + qualitative tests
@@ -382,7 +397,7 @@ assemble/
 ### Execution Flow
 
 ```
-You type /go <request>
+You type $go <request> in Codex or /go <request> in Claude Code
       |
       v
   Your LLM reads the generated Jarvis instructions

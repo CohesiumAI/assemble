@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 
 /**
- * Assemble — CLI Installer (npx cohesiumai-assemble)
+ * Assemble — CLI Installer (npx cohesiumai-assemble@beta)
  * Interactive installer for the Agent Workflow System
  */
 
 const readline = require('readline');
 const path = require('path');
-const { execFileSync } = require('child_process');
-const { assertSafePath, safeUnlinkSync } = require('../generator/lib/paths');
+const { planGeneration } = require('../generator/generate');
+const { readInstallation } = require('../generator/lib/update-plan');
+const { listBackups, restoreBackup } = require('../generator/lib/transaction');
 
 const PKG_VERSION = require('../package.json').version;
 
@@ -190,42 +191,35 @@ function printLogo() {
   print("");
 }
 
-function generatorRuntimeFlags(options = {}) {
-  const flags = [];
-  if (options.allowPlugins) flags.push('--allow-plugins');
-  if (options.registerWindsurfMcp) flags.push('--register-windsurf-mcp');
-  return flags;
+function gettingStarted(platforms) {
+  if (platforms.includes('codex')) print('  Codex: $go build a REST API for user management');
+  if (platforms.includes('claude-code')) print('  Claude Code: /go build a REST API for user management');
+  if (platforms.some(name => name !== 'codex' && name !== 'claude-code')) {
+    print('  See docs/PLATFORMS.md for the commands supported by your other platforms.');
+  }
+}
+
+async function applyInstallation(projectDir, runtimeOptions, installation, isWizard = false) {
+  const plan = planGeneration({ ...runtimeOptions, projectDir, update: true, installation });
+  plan.preview();
+  // Confirm again after the wizard only if existing files are affected.
+  if (!isWizard || plan.rows.some(r => r.kind === 'modified' || r.kind === 'removed')) {
+    const confirm = await ask('Confirm update?', 'Y');
+    if (!['y', 'o'].includes(confirm.toLowerCase())) {
+      print('Update cancelled.');
+      rl.close();
+      return false;
+    }
+  }
+  plan.apply();
+  if (plan.errors) throw new Error('Some platforms were not recognized. Review the configuration.');
+  gettingStarted(plan.platforms);
+  return true;
 }
 
 async function runUpdate(projectDir, runtimeOptions = {}) {
-  const fs = require('fs');
-  printLogo();
-  const configPath = path.join(projectDir, '.assemble.yaml');
-  const legacyPath = path.join(projectDir, '.cohesium.yaml');
-  assertSafePath(configPath, projectDir, 'Project configuration');
-
-  // Migration: rename old .cohesium.yaml → .assemble.yaml
-  if (!fs.existsSync(configPath) && fs.existsSync(legacyPath)) {
-    print('\x1b[33m  🔄 Migrating .cohesium.yaml → .assemble.yaml\x1b[0m');
-    let content = fs.readFileSync(legacyPath, 'utf-8');
-    content = content
-      .replace(/cohesium-output/g, 'assemble-output')
-      .replace(/Cohesium AI/g, 'Assemble')
-      .replace(/cohesium\.yaml/g, 'assemble.yaml');
-    assertSafePath(configPath, projectDir, 'Project configuration');
-    fs.writeFileSync(configPath, content, 'utf-8');
-    safeUnlinkSync(legacyPath, projectDir, 'Legacy project configuration');
-    print('\x1b[32m  ✓ Config migrated\x1b[0m');
-  }
-
-  if (!fs.existsSync(configPath)) {
-    print('\x1b[31m  ✗ No installation found (.assemble.yaml missing)\x1b[0m');
-    rl.close();
-    process.exit(1);
-  }
-
-  // Read existing config to detect version and missing options
-  const content = fs.readFileSync(configPath, 'utf-8');
+  const installation = readInstallation(projectDir);
+  const { content } = installation;
   let installedVersion = 'unknown';
   for (const line of content.split('\n')) {
     const m = line.match(/^version:\s*"?([^"]+)"?/);
@@ -258,12 +252,12 @@ async function runUpdate(projectDir, runtimeOptions = {}) {
   }
 
   const newValues = {};
-  if (newOptions.length > 0) {
+  if (process.stdin.isTTY && newOptions.length > 0) {
     print('\x1b[1m\x1b[33m  New options available in v' + PKG_VERSION + ':\x1b[0m\n');
     for (const opt of newOptions) {
       if (opt === 'search') {
         print('  \x1b[36mWeb search\x1b[0m — Recommended. Agents verify recommendations with current data.');
-        const choice = await ask('  Enable web search? (y/n)', 'y');
+        const choice = await ask('  Enable web search? (y/n)', 'n');
         newValues.search = ['y', 'o'].includes(choice.toLowerCase());
       } else if (opt === 'memory') {
         print('  \x1b[36mCross-session memory\x1b[0m — Persist context across sessions.');
@@ -277,44 +271,18 @@ async function runUpdate(projectDir, runtimeOptions = {}) {
     }
     print('');
 
-    // Append new options to the config file before regeneration
+    // Keep pending choices in memory through preview and confirmation.
     let updatedContent = content.trimEnd() + '\n';
     for (const [key, val] of Object.entries(newValues)) {
       updatedContent += `${key}: ${val ? 'true' : 'false'}\n`;
     }
-    assertSafePath(configPath, projectDir, 'Project configuration');
-    fs.writeFileSync(configPath, updatedContent, 'utf-8');
+    installation.content = updatedContent;
   }
-
-  const confirm = await ask('Confirm update?', 'Y');
-  if (!['y', 'o'].includes(confirm.toLowerCase())) {
-    print('Update cancelled.');
-    rl.close();
-    process.exit(0);
-  }
-
-  print('\n\x1b[1m\x1b[34m▸ Regenerating...\x1b[0m\n');
-
-  const generatorPath = path.join(__dirname, '..', 'generator', 'generate.js');
-  try {
-    execFileSync(process.execPath, [
-      generatorPath, '--update', '--project', projectDir, ...generatorRuntimeFlags(runtimeOptions),
-    ], { stdio: 'inherit' });
-  } catch (err) {
-    print('\x1b[31m  ✗ Error during update\x1b[0m');
-    rl.close();
-    process.exit(1);
-  }
-
-  print('');
-  print('\x1b[36m═══════════════════════════════════════════════════════\x1b[0m');
-  print('\x1b[32m\x1b[1m   ✅ Update complete!\x1b[0m');
-  print('\x1b[36m═══════════════════════════════════════════════════════\x1b[0m');
-  print('');
+  if (!await applyInstallation(projectDir, runtimeOptions, installation)) return;
+  print('Update complete!');
   print('  Your preferences have been preserved.');
   print('  Configuration files have been regenerated.');
   print('');
-  print('\x1b[1m  Ready — just type /go\x1b[0m');
   print('\x1b[2m  Jarvis and your 34 agents are waiting.\x1b[0m');
   print('');
   rl.close();
@@ -324,12 +292,14 @@ function printHelp() {
   print(`Assemble — AI Agent Orchestrator (v${PKG_VERSION})
 
 Usage:
-  npx cohesiumai-assemble [command] [options]
+  npx cohesiumai-assemble@beta [command] [options]
 
 Commands:
   (none)            Interactive installer (wizard)
   doctor            Diagnose and repair an installation
-  diff              Preview files that would change on regeneration
+  diff, --diff      Preview an update without writing files
+  restore --list    List local backups
+  restore <id>      Restore a backup if no affected files have changed
   ls                List the current configuration
   import <file>     Import a skill file into .assemble/skills/
 
@@ -364,15 +334,33 @@ async function main() {
     return;
   }
 
-  // ─── Subcommand routing (before --update check to avoid conflicts) ───────
-  const subcommand = process.argv[2];
+  const subcommand = argv[0];
+  const projectIndex = argv.indexOf('--project');
+  if (projectIndex >= 0 && !argv[projectIndex + 1]) throw new Error('Missing --project path');
+  const target = path.resolve(projectIndex < 0 ? '.' : argv[projectIndex + 1]);
+  if (subcommand === 'diff' || argv.includes('--diff')) {
+    rl.close();
+    const plan = planGeneration({ ...runtimeOptions, projectDir: target, update: true, preview: true });
+    plan.preview();
+    if (plan.errors) process.exitCode = 1;
+    return;
+  }
+  if (subcommand === 'restore') {
+    rl.close();
+    const args = argv.slice(1).filter((_, i) => projectIndex < 0 || (i + 1 !== projectIndex && i !== projectIndex));
+    if (args.length !== 1) throw new Error('Usage: restore <id> | restore --list [--project <dir>]');
+    if (args[0] === '--list') {
+      const ids = listBackups(target);
+      print(ids.length ? ids.join('\n') : 'No backups found.');
+    } else {
+      restoreBackup(target, args[0]);
+      print(`Restored backup ${args[0]}.`);
+    }
+    return;
+  }
   if (subcommand && !subcommand.startsWith('-')) {
     if (subcommand === 'doctor') {
       require('./doctor.js');
-      return;
-    }
-    if (subcommand === 'diff') {
-      require('./diff.js');
       return;
     }
     if (subcommand === 'ls') {
@@ -382,7 +370,7 @@ async function main() {
     if (subcommand === 'import') {
       const importPath = process.argv[3];
       if (!importPath) {
-        print('Usage: npx cohesiumai-assemble import <path-to-skill.md>');
+        print('Usage: npx cohesiumai-assemble@beta import <path-to-skill.md>');
         rl.close();
         process.exit(0);
       }
@@ -397,9 +385,7 @@ async function main() {
 
   // Detect --update flag or existing installation
   if (process.argv.includes('--update') || process.argv.includes('-u')) {
-    const projIdx = process.argv.indexOf('--project');
-    const dir = projIdx >= 0 ? path.resolve(process.argv[projIdx + 1]) : path.resolve('.');
-    await runUpdate(dir, runtimeOptions);
+    await runUpdate(target, runtimeOptions);
     return;
   }
 
@@ -407,7 +393,7 @@ async function main() {
   // bail out with guidance instead of blocking forever on stdin.
   if (!process.stdin.isTTY) {
     print('⚠️  Non-interactive terminal detected — the wizard needs a TTY.');
-    print('   • To update an existing install:  npx cohesiumai-assemble --update');
+    print('   • To update an existing install:  npx cohesiumai-assemble@beta --update');
     print('   • To generate directly with flags: node generator/generate.js --platforms <list> --project <dir>');
     rl.close();
     process.exit(1);
@@ -564,7 +550,7 @@ async function main() {
     confirmed = true;
   }
 
-  // Write .assemble.yaml with all wizard choices, then generate via --update
+  // Stage all wizard choices before any project writes.
   print('\n\x1b[1m\x1b[34m▸ Generating...\x1b[0m\n');
 
   const today = new Date().toISOString().split('T')[0];
@@ -573,7 +559,7 @@ async function main() {
   // When custom, write explicit values so the user has full control.
   const lines = [
     '# Assemble — Project configuration',
-    '# Update: npx cohesiumai-assemble --update',
+    '# Update: npx cohesiumai-assemble@beta --update',
     '',
     `version: "${PKG_VERSION}"`,
     `profile: "${profile}"`,
@@ -597,50 +583,27 @@ async function main() {
   lines.push(`installed_at: "${today}"`);
   lines.push(`updated_at: "${today}"`);
   lines.push('');
-  const configContent = lines.join('\n');
-  const configPath = path.join(projectDir, '.assemble.yaml');
-  assertSafePath(configPath, projectDir, 'Project configuration');
-  fs.writeFileSync(configPath, configContent, 'utf-8');
-
-  const generatorPath = path.join(__dirname, '..', 'generator', 'generate.js');
-
-  try {
-    execFileSync(process.execPath, [
-      generatorPath,
-      '--update',
-      '--project', projectDir,
-      ...generatorRuntimeFlags(runtimeOptions),
-    ], { stdio: 'inherit' });
-  } catch (err) {
-    print('\x1b[31m  ✗ Error during generation\x1b[0m');
-    rl.close();
-    process.exit(1);
-  }
+  const migrate = !fs.existsSync(path.join(projectDir, '.assemble.yaml')) &&
+    fs.existsSync(path.join(projectDir, '.cohesium.yaml'));
+  if (!await applyInstallation(projectDir, runtimeOptions, { content: lines.join('\n'), migrate }, true)) return;
 
   print('');
   print('\x1b[36m═══════════════════════════════════════════════════════\x1b[0m');
   print('\x1b[32m\x1b[1m   ✅ Installation complete!\x1b[0m');
   print('\x1b[36m═══════════════════════════════════════════════════════\x1b[0m');
   print('');
-  print('\x1b[1m  Get started — just type /go\x1b[0m');
-  print('');
-  print('\x1b[2m  /go build a REST API for user management\x1b[0m');
-  print('\x1b[2m  /go fix the auth bug in the login flow\x1b[0m');
-  print('\x1b[2m  /go develop all stories from the current sprint\x1b[0m');
-  print('\x1b[2m  /go create a complete SaaS MVP\x1b[0m');
-  print('');
   print('\x1b[2m  Jarvis analyzes your request, selects the right agents,\x1b[0m');
   print('\x1b[2m  and orchestrates the full workflow. You describe it — they build it.\x1b[0m');
   print('');
   print('\x1b[2m  34 agents · 15 workflows · docs → https://github.com/CohesiumAI/assemble\x1b[0m');
-  print('\x1b[2m  Update: npx cohesiumai-assemble --update\x1b[0m');
+  print('\x1b[2m  Update: npx cohesiumai-assemble@beta --update\x1b[0m');
   print('');
 
   rl.close();
 }
 
 main().catch(err => {
-  console.error(err);
+  console.error(err.message);
   rl.close();
   process.exit(1);
 });

@@ -113,10 +113,11 @@ console.log('\nTest 5: MCP package file name is canonical');
 console.log('\nTest 6: release version is coherent');
 {
   const pkgVersion = require(path.join(ROOT, 'package.json')).version;
-  const expectedVersion = ['1.1.2', 'beta.6'].join('-');
-  const previousVersion = ['1.1.2', 'beta.5'].join('-');
+  const expectedVersion = ['1.1.2', 'beta.7'].join('-');
+  const previousVersion = ['1.1.2', 'beta.6'].join('-');
   const versionFiles = [
     'README.md',
+    'SECURITY.md',
     path.join('src', 'config', 'defaults.yaml'),
     path.join('examples', 'startup', '.assemble.yaml'),
     'CHANGELOG.md',
@@ -130,10 +131,12 @@ console.log('\nTest 6: release version is coherent');
 
   const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT }).toString().split('\0').filter(Boolean);
   const stale = tracked.filter(relative => {
-    if (relative === 'CHANGELOG.md') return false;
+    // The public status tracks the last verified release during a rollout.
+    // Migration fixtures must exercise an actual older version.
+    if (['CHANGELOG.md', 'STATUS.md', 'tests/update.test.js'].includes(relative)) return false;
     return fs.readFileSync(path.join(ROOT, relative)).toString().includes(previousVersion);
   });
-  assert(stale.length === 0, `previous release appears only in CHANGELOG.md${stale.length ? ' (also in: ' + stale.join(', ') + ')' : ''}`);
+  assert(stale.length === 0, `previous version absent from current product and installation instructions${stale.length ? ' (also in: ' + stale.join(', ') + ')' : ''}`);
 }
 
 // ── Test 7: community documents and startup example are actionable ──────────

@@ -23,3 +23,6 @@ node_modules/
 
 # Binary archives (regenerate from src/agents/ if needed)
 *.zip
+
+# Local, private pre-update copies
+.assemble/backups/

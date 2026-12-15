@@ -2,6 +2,19 @@
 
 All notable changes to Assemble are documented here. The project is currently in beta; generated formats may still change between beta releases.
 
+## [1.1.2-beta.7] - 2026-12-15
+
+### Safer updates
+
+- Preview the actual file changes with `diff` or `--diff`. An update now renders and validates its output before touching the project.
+- Preserve replaced and removed files in local, Git-ignored backups, including on older installations. Use `restore --list` and `restore <id>` to recover the previous state. Restoration stops if it would overwrite later edits.
+- Avoid writes on cancellation, migrate legacy settings during the update and roll back intercepted write errors. A malformed manifest stops regeneration instead of triggering directory cleanup.
+- Report shared output paths and document the correct first command for Codex and Claude Code.
+
+### Upgrade
+
+Run `npx cohesiumai-assemble@beta diff` before `npx cohesiumai-assemble@beta --update`. Keep `.assemble/backups/` private. Read the [recovery guide](docs/COMMANDS.md#update-and-restore).
+
 ## [1.1.2-beta.6] - 2026-07-10
 
 ### Fixed

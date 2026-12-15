@@ -206,7 +206,7 @@ function buildSystemSkillBody(slug, { agents, workflows, config, agentLookup, wo
         '1. Read `.assemble.yaml` and `.assemble-manifest.json` when present.',
         '2. Verify every configured platform generated its expected files.',
         '3. For Codex specifically, verify `AGENTS.md`, `.agents/skills/`, and `.codex/agents/`.',
-        '4. If files are missing or stale, recommend or run `npx cohesiumai-assemble --update`.',
+        '4. If files are missing or stale, recommend or run `npx cohesiumai-assemble@beta --update`.',
         '5. If the user requested repair, prefer the built-in Assemble doctor/update flow over manual recreation.',
         '',
         'Arguments: $ARGUMENTS',

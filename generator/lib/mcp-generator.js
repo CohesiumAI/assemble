@@ -356,4 +356,4 @@ function _registerWindsurfMCP(projectDir, agents) {
   fs.writeFileSync(windsurfConfigPath, JSON.stringify(existing, null, 2), 'utf-8');
 }
 
-module.exports = { generateMCPServer };
+module.exports = { generateMCPServer, registerWindsurfMCP: _registerWindsurfMCP };

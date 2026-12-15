@@ -19,19 +19,10 @@ const { validateOutput } = require('./lib/validator');
 const { resolveProfile } = require('./lib/profiles');
 const { generateMCPServer } = require('./lib/mcp-generator');
 const { generateUniversalAgentsMd } = require('./lib/agents-md-generator');
-const { loadConfig: _loadConfig, DEFAULTS: _DEFAULTS } = require('./lib/config-loader');
+const { loadConfig, parseConfig } = require('./lib/config-loader');
 const { validateAll } = require('./lib/schema-validator');
-const {
-  assertSafePath,
-  assertSafePaths,
-  safeUnlinkSync,
-  safeRemoveEmptyDirSync,
-  safeRemoveTreeSync,
-} = require('./lib/paths');
-
-// ─── Default configuration ──────────────────────────────────────────────────
-
-const DEFAULTS = _DEFAULTS;
+const { assertSafePath, assertSafePaths } = require('./lib/paths');
+const { readInstallation, prepareUpdate } = require('./lib/update-plan');
 
 // ─── Path resolution ────────────────────────────────────────────────────────
 
@@ -46,7 +37,7 @@ const ADAPTERS_DIR = path.join(__dirname, 'adapters');
 // ─── Adapter loading ────────────────────────────────────────────────────────
 
 function loadAdapters(projectDir, allowPlugins = false) {
-  const adapters = {};
+  const adapters = Object.create(null);
 
   // Built-in adapters (from generator/adapters/{ide,cli}/)
   for (const subdir of ['ide', 'cli']) {
@@ -71,7 +62,7 @@ function loadAdapters(projectDir, allowPlugins = false) {
   // SECURITY: loading a plugin adapter runs `require()` on JavaScript that lives in the
   // TARGET project directory — i.e. arbitrary code execution with the user's privileges.
   // A hostile repo could ship a legitimately named `.assemble/adapters/cursor.js` and get
-  // it executed by the documented `npx cohesiumai-assemble --update` command. Because of
+  // it executed by the documented `npx cohesiumai-assemble@beta --update` command. Because of
   // that, plugin adapters are DISABLED by default and can be loaded only when
   // the user passes --allow-plugins for the current command invocation.
   if (projectDir) {
@@ -113,10 +104,6 @@ function loadAdapters(projectDir, allowPlugins = false) {
   return adapters;
 }
 
-// ─── Configuration loading ──────────────────────────────────────────────────
-
-const loadConfig = _loadConfig;
-
 // ─── CLI argument parsing ───────────────────────────────────────────────────
 
 function parseArgs() {
@@ -145,6 +132,10 @@ function parseArgs() {
       case '--output-dir':
       case '-o':
         parsed.output_dir = args[++i];
+        break;
+      case '--diff':
+        parsed.preview = true;
+        parsed.update = true;
         break;
       case '--update':
       case '-u':
@@ -188,6 +179,7 @@ Options:
   --lang-output <lang>     Deliverable language (default: english)
   --output-dir, -o <path>  Deliverable output directory
   --update, -u             Update an existing installation (reads .assemble.yaml)
+  --diff                   Preview an update without changing the project
   --validate               Validate generated files without regenerating
   --allow-plugins          Load trusted local JavaScript adapters for this run only
   --register-windsurf-mcp  Register the local MCP server in the Windsurf user profile
@@ -209,8 +201,7 @@ Examples:
 
 // ─── Main generation ────────────────────────────────────────────────────────
 
-function generate() {
-  const args = parseArgs();
+function planGeneration(args) {
 
   const projectDir = path.resolve(args.projectDir || '.');
   const configPath = args.configPath || path.join(projectDir, '.assemble.yaml');
@@ -226,34 +217,12 @@ function generate() {
     process.exit(1);
   }
 
-  // ─── Update mode: read existing .assemble.yaml ─────────────────────────
-  if (args.update) {
-    // Migration: rename old .cohesium.yaml → .assemble.yaml if needed
-    const legacyConfigPath = path.join(projectDir, '.cohesium.yaml');
-    if (!fs.existsSync(configPath) && fs.existsSync(legacyConfigPath)) {
-      console.log('🔄 Migrating .cohesium.yaml → .assemble.yaml');
-      let legacyContent = fs.readFileSync(legacyConfigPath, 'utf-8');
-      legacyContent = legacyContent
-        .replace(/cohesium-output/g, 'assemble-output')
-        .replace(/Cohesium AI/g, 'Assemble')
-        .replace(/cohesium\.yaml/g, 'assemble.yaml');
-      assertSafePath(configPath, projectDir, 'Migrated configuration');
-      fs.writeFileSync(configPath, legacyContent, 'utf-8');
-      safeUnlinkSync(legacyConfigPath, projectDir, 'Legacy configuration');
-      console.log('  ✓ Config migrated successfully');
-    }
-
-    if (!fs.existsSync(configPath)) {
-      console.error('❌ No installation found (.assemble.yaml missing).');
-      console.error('   Run an installation first: npx cohesiumai-assemble');
-      process.exit(1);
-    }
-    console.log('🔄 Assemble — Update');
-    console.log(`📄 Config loaded: ${configPath}`);
-  }
-
-  // Load config
-  let config = loadConfig(configPath);
+  // Read legacy configuration and pending wizard choices without migrating
+  // or persisting anything before confirmation.
+  let installation = args.installation;
+  if (args.update && !installation && !args.configPath) installation = readInstallation(projectDir);
+  if (args.update && args.configPath && !fs.existsSync(configPath)) throw new Error('Missing configuration');
+  let config = installation ? parseConfig(installation.content) : loadConfig(configPath);
 
   // Resolve profile (profile values are defaults, explicit config wins)
   config = resolveProfile(config);
@@ -367,7 +336,8 @@ function generate() {
   // Load sources
   console.log('📖 Loading sources...');
 
-  let agents = loadAgents(AGENTS_DIR);
+  const allAgents = loadAgents(AGENTS_DIR);
+  let agents = [...allAgents];
   // Filter agents if config specifies a subset (not "all")
   if (config.agents && config.agents !== 'all') {
     const selectedIds = Array.isArray(config.agents)
@@ -435,7 +405,8 @@ function generate() {
     }
   }
 
-  let workflows = loadWorkflows(WORKFLOWS_DIR);
+  const allWorkflows = loadWorkflows(WORKFLOWS_DIR);
+  let workflows = [...allWorkflows];
   // Filter workflows if config specifies a subset (not "all")
   if (config.workflows && config.workflows !== 'all') {
     const selectedWfs = Array.isArray(config.workflows)
@@ -564,135 +535,52 @@ function generate() {
     process.exit(1);
   }
 
-  // ─── Clean up old generated files before regeneration ────────────────────
-  // Uses manifest-based cleanup: only removes files Assemble previously generated.
-  // This prevents destroying user files like .github/workflows/, CODEOWNERS, etc.
-  if (args.update) {
-    console.log('🧹 Cleaning old generated files...');
-    if (fs.existsSync(manifestPath)) {
-      let manifest;
-      try {
-        manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-      } catch (error) {
-        console.warn(`  ⚠️  Could not read manifest, falling back to targeted cleanup`);
+  // Update or create .assemble.yaml
+  const assembleConfigPath = canonicalConfigPath;
+  const existingConfig = fs.existsSync(assembleConfigPath) ? loadConfig(assembleConfigPath) : config;
+  const today = new Date().toISOString().split('T')[0];
+  const assembleConfig = `# Assemble — Project configuration
+# Update:     npx cohesiumai-assemble@beta --update
+# Regenerate: node generate.js --config .assemble.yaml
+
+version: "${PKG_VERSION}"
+profile: "${config.profile || 'custom'}"
+langue_equipe: "${config.langue_equipe}"
+langue_output: "${config.langue_output}"
+output_dir: "${config.output_dir}"
+platforms: [${config.platforms.join(', ')}]
+agents: ${Array.isArray(config.agents) ? config.agents.join(', ') : (config.agents || 'all')}
+workflows: ${Array.isArray(config.workflows) ? config.workflows.join(', ') : (config.workflows || 'all')}
+governance: "${config.governance || 'none'}"
+yolo: ${config.yolo ? 'true' : 'false'}
+mcp: ${config.mcp ? 'true' : 'false'}
+memory: ${config.memory ? 'true' : 'false'}
+metrics: ${config.metrics ? 'true' : 'false'}
+search: ${config.search ? 'true' : 'false'}
+installed_at: "${existingConfig.installed_at || today}"
+updated_at: "${today}"
+`;
+  const plan = prepareUpdate({
+    root: projectDir, config, context: generationContext, adapters, paths: adapterOutputPaths,
+    migrate: installation?.migrate, update: args.update, configText: assembleConfig,
+    renderShared: (stage, dir, stagedConfig) => renderShared(stage, dir, stagedConfig, preparedAgents, workflows),
+    cleanupPaths(platforms) {
+      const eligible = new Set();
+      const full = { ...generationContext, agents: allAgents, workflows: allWorkflows,
+        config: { ...config, governance: 'strict', search: true, memory: true, metrics: true } };
+      for (const name of new Set([...platforms, ...config.platforms])) {
+        if (!Object.hasOwn(adapters, name)) continue;
+        for (const output of adapters[name].getOutputPaths(projectDir, full)) {
+          eligible.add(path.relative(projectDir, output).split(path.sep).join('/'));
+        }
       }
+      return eligible;
+    },
+  });
+  return { ...plan, platforms: config.platforms, errors: droppedPlatformErrors };
+}
 
-      if (manifest) {
-        const files = Array.isArray(manifest.files) ? manifest.files : [];
-        const directories = Array.isArray(manifest.directories) ? manifest.directories : [];
-        try {
-          // Validate the complete cleanup plan before deleting its first entry.
-          assertSafePaths(files, projectDir, 'Manifest file');
-          assertSafePaths(directories, projectDir, 'Manifest directory');
-        } catch (error) {
-          console.error(`❌ Unsafe manifest cleanup refused: ${error.message}`);
-          process.exit(1);
-        }
-
-        let cleaned = 0;
-        for (const file of files) {
-          if (safeUnlinkSync(file, projectDir, `Manifest file "${file}"`)) cleaned++;
-        }
-        // Remove directories that are now empty, deepest first so parents can
-        // collapse once their children are gone.
-        const dirsDeepestFirst = [...directories].sort(
-          (a, b) => b.split('/').length - a.split('/').length
-        );
-        for (const dir of dirsDeepestFirst) {
-          safeRemoveEmptyDirSync(dir, projectDir, `Manifest directory "${dir}"`);
-        }
-        console.log(`  ✓ ${cleaned} old files cleaned (manifest-based)`);
-      } else {
-        // Fallback: only clean Assemble-specific dirs, NEVER .github or user dirs
-        const safeDirs = [
-          '.cursor/agents', '.cursor/skills', '.cursor/workflows',
-          '.windsurf/rules', '.windsurf/workflows',
-          '.cline/agents', '.cline/skills', '.cline/workflows',
-          '.roo',
-          '.kiro/agents', '.kiro/steering',
-          '.trae/rules', '.trae/agents', '.trae/skills', '.trae/workflows',
-          '.antigravity', '.codebuddy', '.crush', '.iflow',
-          '.kilocoder', '.opencode', '.qwencoder', '.rovo',
-          '.claude/agents', '.claude/skills', '.claude/rules',
-          '.gemini/agents', '.gemini/skills', '.gemini/workflows',
-          '.augment/commands',
-        ];
-        const safeFiles = [
-          '.cursorrules', '.windsurfrules', '.clinerules', '.roomodes',
-          'CLAUDE.md', 'GEMINI.md', 'SYSTEM.md',
-        ];
-        // Note: AGENTS.md is NOT in safe list because Codex/Pi share it with user content
-        try {
-          assertSafePaths(safeDirs, projectDir, 'Fallback cleanup directory');
-          assertSafePaths(safeFiles, projectDir, 'Fallback cleanup file');
-        } catch (error) {
-          console.error(`❌ Unsafe fallback cleanup refused: ${error.message}`);
-          process.exit(1);
-        }
-        for (const dir of safeDirs) safeRemoveTreeSync(dir, projectDir, `Fallback directory "${dir}"`);
-        for (const file of safeFiles) safeUnlinkSync(file, projectDir, `Fallback file "${file}"`);
-        console.log('  ✓ Old files removed (targeted fallback)');
-      }
-    } else {
-      console.log('  ℹ No manifest found (first-time update), skipping cleanup');
-    }
-    console.log('');
-  }
-
-  // ─── Pre-generation cleanup: remove broken Windsurf .yaml workflows ─────
-  // Handles the case where a previous (buggy) version wrote .yaml instead of .md
-  if (config.platforms.includes('windsurf')) {
-    const wfDir = path.join(projectDir, '.windsurf', 'workflows');
-    if (fs.existsSync(wfDir)) {
-      const legacyWorkflows = fs.readdirSync(wfDir)
-        .filter(f => f.endsWith('.yaml') || f.endsWith('.yml'))
-        .map(f => path.join(wfDir, f));
-      try {
-        assertSafePaths(legacyWorkflows, projectDir, 'Legacy Windsurf workflow');
-        for (const legacyWorkflow of legacyWorkflows) {
-          safeUnlinkSync(legacyWorkflow, projectDir, 'Legacy Windsurf workflow');
-        }
-      } catch (error) {
-        console.error(`❌ Unsafe Windsurf cleanup refused: ${error.message}`);
-        process.exit(1);
-      }
-    }
-  }
-
-  // Generate for each platform
-  let successCount = 0;
-  let errorCount = 0;
-
-  for (const platformName of config.platforms) {
-    const adapter = adapters[platformName];
-    if (!adapter) {
-      console.warn(`⚠️  Unknown adapter: ${platformName} — skipped`);
-      errorCount++;
-      continue;
-    }
-
-    console.log(`🔧 Generating for ${adapter.displayName || platformName}...`);
-
-    try {
-      // Revalidate immediately before the adapter mutates the filesystem.
-      assertSafePaths(adapterOutputPaths.get(platformName), projectDir, `Adapter "${platformName}" output`);
-      adapter.generate(projectDir, generationContext);
-
-      const validation = adapter.validate(projectDir);
-      if (validation.valid) {
-        console.log(`  ✅ ${adapter.displayName || platformName} — OK`);
-        successCount++;
-      } else {
-        console.log(`  ⚠️  ${adapter.displayName || platformName} — generated with warnings:`);
-        validation.errors.forEach(e => console.log(`     - ${e}`));
-        successCount++;
-      }
-    } catch (err) {
-      console.error(`  ❌ ${adapter.displayName || platformName} — Error: ${err.message}`);
-      errorCount++;
-    }
-  }
-
+function renderShared(projectDir, outputPath, config, preparedAgents, workflows) {
   // ─── Create output directory for deliverables ──────────────────────────
   assertSafePaths([outputPath, path.join(outputPath, '.gitkeep')], projectDir, 'Deliverable output');
   fs.mkdirSync(outputPath, { recursive: true });
@@ -705,12 +593,7 @@ function generate() {
   // ─── MCP Server generation (opt-in) ──────────────────────────────────────
   if (config.mcp) {
     console.log('🔌 Generating MCP server...');
-    try {
-      generateMCPServer(projectDir, { agents: preparedAgents, workflows, config });
-      console.log('  ✅ MCP server generated in .assemble/');
-    } catch (err) {
-      console.warn(`  ⚠️  MCP generation failed: ${err.message}`);
-    }
+    generateMCPServer(projectDir, { agents: preparedAgents, workflows, config });
   }
 
   // ─── Cross-session memory template (opt-in) ────────────────────────────────
@@ -735,7 +618,7 @@ function generate() {
 <!-- Append one entry per session. Max 20 entries. Oldest removed when exceeded.
      Format: [YYYY-MM-DD] Summary — key outcomes, blockers, next steps -->
 `;
-    const memoryPath = path.join(projectDir, config.output_dir || './assemble-output', '_memory.md');
+    const memoryPath = path.join(outputPath, '_memory.md');
     assertSafePath(memoryPath, projectDir, 'Cross-session memory');
     fs.mkdirSync(path.dirname(memoryPath), { recursive: true });
     if (!fs.existsSync(memoryPath)) {
@@ -765,7 +648,7 @@ Track workflow execution metrics for observability and continuous improvement.
 ## Trends
 <!-- Weekly/monthly summaries appended by Jarvis -->
 `;
-    const metricsPath = path.join(projectDir, config.output_dir || './assemble-output', '_metrics.md');
+    const metricsPath = path.join(outputPath, '_metrics.md');
     assertSafePath(metricsPath, projectDir, 'Workflow metrics');
     fs.mkdirSync(path.dirname(metricsPath), { recursive: true });
     if (!fs.existsSync(metricsPath)) {
@@ -803,93 +686,28 @@ Log of all agent actions for governance compliance. Required by \`governance: st
   // ─── AGENTS.md universal (for all platforms except those that generate their own) ─
   {
     const agentsMdContent = generateUniversalAgentsMd(preparedAgents, workflows, config);
-    const agentsMdPath = path.join(projectDir, config.output_dir || './assemble-output', 'AGENTS.md');
+    const agentsMdPath = path.join(outputPath, 'AGENTS.md');
     assertSafePath(agentsMdPath, projectDir, 'Universal AGENTS.md');
     fs.mkdirSync(path.dirname(agentsMdPath), { recursive: true });
     assertSafePath(agentsMdPath, projectDir, 'Universal AGENTS.md');
     fs.writeFileSync(agentsMdPath, agentsMdContent, 'utf-8');
   }
-
-  // ─── Write manifest of generated files (for safe cleanup on next update) ──
-  {
-    const manifestFiles = [];
-    const manifestDirs = new Set();
-    for (const platformName of config.platforms) {
-      const adapter = adapters[platformName];
-      if (!adapter || !adapter.getOutputPaths) continue;
-      const paths = adapterOutputPaths.get(platformName) || [];
-      for (const p of paths) {
-        // Normalize to forward slashes for cross-platform manifest consistency
-        const rel = path.relative(projectDir, p).replace(/\\/g, '/');
-        manifestFiles.push(rel);
-        // Track parent directories
-        let dir = path.dirname(rel);
-        while (dir && dir !== '.') {
-          manifestDirs.add(dir);
-          dir = path.dirname(dir);
-        }
-      }
-    }
-    const manifest = {
-      generated_at: new Date().toISOString(),
-      generator_version: PKG_VERSION,
-      platforms: config.platforms,
-      files: manifestFiles,
-      directories: [...manifestDirs].sort(),
-    };
-    assertSafePath(manifestPath, projectDir, 'Generated-files manifest');
-    fs.writeFileSync(
-      manifestPath,
-      JSON.stringify(manifest, null, 2),
-      'utf-8'
-    );
-  }
-
-  // Update or create .assemble.yaml
-  const assembleConfigPath = canonicalConfigPath;
-  const existingConfig = fs.existsSync(assembleConfigPath) ? loadConfig(assembleConfigPath) : {};
-  const today = new Date().toISOString().split('T')[0];
-  const assembleConfig = `# Assemble — Project configuration
-# Update:     npx cohesiumai-assemble --update
-# Regenerate: node generate.js --config .assemble.yaml
-
-version: "${PKG_VERSION}"
-profile: "${config.profile || 'custom'}"
-langue_equipe: "${config.langue_equipe}"
-langue_output: "${config.langue_output}"
-output_dir: "${config.output_dir}"
-platforms: [${config.platforms.join(', ')}]
-agents: ${Array.isArray(config.agents) ? config.agents.join(', ') : (config.agents || 'all')}
-workflows: ${Array.isArray(config.workflows) ? config.workflows.join(', ') : (config.workflows || 'all')}
-governance: "${config.governance || 'none'}"
-yolo: ${config.yolo ? 'true' : 'false'}
-mcp: ${config.mcp ? 'true' : 'false'}
-memory: ${config.memory ? 'true' : 'false'}
-metrics: ${config.metrics ? 'true' : 'false'}
-search: ${config.search ? 'true' : 'false'}
-installed_at: "${existingConfig.installed_at || today}"
-updated_at: "${today}"
-`;
-  assertSafePath(assembleConfigPath, projectDir, 'Project configuration');
-  fs.writeFileSync(assembleConfigPath, assembleConfig);
-  if (args.update) {
-    console.log(`\n📄 .assemble.yaml updated (${today})`);
-  } else if (!existingConfig.installed_at) {
-    console.log(`\n📄 .assemble.yaml created`);
-  }
-
-  // Summary. Unknown/dropped platforms count as errors so a typo is not silent,
-  // even though the valid platforms were generated and the config was cleaned.
-  const totalErrors = errorCount + droppedPlatformErrors;
-  console.log(`\n${'═'.repeat(50)}`);
-  const statusIcon = successCount === 0 ? '❌' : (totalErrors > 0 ? '⚠️ ' : '✅');
-  console.log(`${statusIcon} Generation complete: ${successCount} platforms OK, ${totalErrors} errors`);
-  console.log(`📂 Deliverables → ${outputPath}`);
-  console.log(`${'═'.repeat(50)}`);
-
-  process.exit(totalErrors > 0 ? 1 : 0);
 }
 
-// ─── Entry point ────────────────────────────────────────────────────────────
+if (require.main === module) {
+  try {
+    const args = parseArgs();
+    const plan = planGeneration(args);
+    plan.preview();
+    if (!args.preview) {
+      plan.apply();
+      console.log(`Generation complete: ${plan.platforms.length} platforms OK, ${plan.errors} errors`);
+    }
+    if (plan.errors) process.exitCode = 1;
+  } catch (error) {
+    console.error(`Generation failed: ${error.message}`);
+    process.exitCode = 1;
+  }
+}
 
-generate();
+module.exports = { planGeneration };

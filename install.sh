@@ -3,7 +3,7 @@
 # Assemble — Interactive Installer (Bash)
 # Configures and deploys the agent system in your project
 #
-# Recommended: npx cohesiumai-assemble (safer, no piping remote code)
+# Recommended: npx cohesiumai-assemble@beta (safer, no piping remote code)
 # Alternative: Download, inspect, then run:
 #   curl -fsSL <URL> -o install.sh && cat install.sh && bash install.sh
 # ═══════════════════════════════════════════════════════════════════════

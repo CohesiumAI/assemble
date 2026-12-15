@@ -5,7 +5,7 @@
  * Health check (and optional auto-repair) for an Assemble installation.
  *
  * Usage:
- *   npx cohesiumai-assemble doctor [--project <path>] [--fix]
+ *   npx cohesiumai-assemble@beta doctor [--project <path>] [--fix]
  *   node bin/doctor.js [--project <path>] [--fix]
  *
  * --fix   Automatically repair fixable issues (create missing dirs, files, etc.)
@@ -14,7 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { assertSafePath, assertSafePaths, safeUnlinkSync } = require('../generator/lib/paths');
+const { assertSafePath, assertSafePaths } = require('../generator/lib/paths');
 
 // ─── All 21 supported platforms ────────────────────────────────────────────
 
@@ -161,7 +161,7 @@ function doctor(projectDir, fixMode) {
   // ─── 2. .assemble.yaml exists ─────────────────────────────────────────
 
   check('.assemble.yaml exists', () => {
-    return configExists ? true : 'Missing — run npx cohesiumai-assemble';
+    return configExists ? true : 'Missing — run npx cohesiumai-assemble@beta';
   });
 
   // ─── 3. .assemble.yaml is parseable (has version + platforms) ─────────
@@ -244,7 +244,7 @@ function doctor(projectDir, fixMode) {
       if (fs.existsSync(generatorPath)) {
         execFileSync(process.execPath, [
           generatorPath, '--update', '--project', projectDir,
-        ], { stdio: 'pipe' });
+        ], { stdio: 'inherit' });
       } else {
         throw new Error('generate.js not found');
       }
@@ -429,8 +429,12 @@ function doctor(projectDir, fixMode) {
     const files = fs.readdirSync(wfDir);
     const issues = [];
 
-    // Detect residual .yaml files (broken pre-fix install)
-    const yamlFiles = files.filter(f => f.endsWith('.yaml') || f.endsWith('.yml'));
+    // Only flag older versions of workflows that Assemble manages.
+    const manifestFile = assertSafePath('.assemble-manifest.json', projectDir, 'Doctor manifest');
+    const managed = new Set(fs.existsSync(manifestFile)
+      ? JSON.parse(fs.readFileSync(manifestFile, 'utf8')).files : []);
+    const yamlFiles = files.filter(f => /\.ya?ml$/.test(f) &&
+      managed.has('.windsurf/workflows/' + f.replace(/\.ya?ml$/, '.md')));
     if (yamlFiles.length > 0) {
       issues.push(`${yamlFiles.length} residual .yaml file(s): ${yamlFiles.slice(0, 3).join(', ')}${yamlFiles.length > 3 ? '...' : ''}`);
     }
@@ -455,25 +459,12 @@ function doctor(projectDir, fixMode) {
   }, {
     fixable: true,
     fix: () => {
-      const wfDir = path.join(projectDir, '.windsurf', 'workflows');
-
-      // 1. Remove residual .yaml files
-      if (fs.existsSync(wfDir)) {
-        const legacyWorkflows = fs.readdirSync(wfDir)
-          .filter(f => f.endsWith('.yaml') || f.endsWith('.yml'))
-          .map(f => path.join(wfDir, f));
-        assertSafePaths(legacyWorkflows, projectDir, 'Doctor Windsurf cleanup');
-        for (const legacyWorkflow of legacyWorkflows) {
-          safeUnlinkSync(legacyWorkflow, projectDir, 'Doctor Windsurf cleanup');
-        }
-      }
-
-      // 2. Trigger full regeneration to rebuild correct .md files
+      // Regenerate through the same preview and backup path as --update.
       const generatorPath = path.join(__dirname, '..', 'generator', 'generate.js');
       if (fs.existsSync(generatorPath)) {
         execFileSync(process.execPath, [
           generatorPath, '--update', '--project', projectDir,
-        ], { stdio: 'pipe' });
+        ], { stdio: 'inherit' });
       } else {
         throw new Error('generate.js not found');
       }

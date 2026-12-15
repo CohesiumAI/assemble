@@ -13,6 +13,18 @@
 const fs = require('fs');
 const path = require('path');
 
+// Windows' JS realpath walks every ancestor again on every call. Prefer
+// the OS implementation, retaining the existing walk for restricted hosts.
+function resolveRealPath(file) {
+  if (process.platform === 'win32') {
+    try { return fs.realpathSync.native(file); }
+    catch (error) {
+      if (error.code !== 'EPERM' && error.code !== 'EACCES') throw error;
+    }
+  }
+  return fs.realpathSync(file);
+}
+
 /**
  * Resolve `target` relative to `projectDir` and check it stays inside it.
  * NOTE: this is a purely LEXICAL check — it does not resolve symlinks or
@@ -89,7 +101,7 @@ function assertSafePath(target, projectDir, label = 'Path') {
 
   let realRoot;
   try {
-    realRoot = fs.realpathSync(root);
+    realRoot = resolveRealPath(root);
   } catch (error) {
     throw new Error(`${label} cannot resolve the confinement root: ${error.message}`);
   }
@@ -120,7 +132,7 @@ function assertSafePath(target, projectDir, label = 'Path') {
 
     let realCurrent;
     try {
-      realCurrent = fs.realpathSync(current);
+      realCurrent = resolveRealPath(current);
     } catch (error) {
       throw new Error(`${label} cannot resolve "${path.relative(root, current)}": ${error.message}`);
     }

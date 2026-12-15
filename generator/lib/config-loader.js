@@ -27,7 +27,11 @@ function loadConfig(configPath) {
     return { ...DEFAULTS };
   }
 
-  const raw = normalizeLineEndings(fs.readFileSync(configPath, 'utf-8'));
+  return parseConfig(fs.readFileSync(configPath, 'utf-8'));
+}
+
+function parseConfig(content) {
+  const raw = normalizeLineEndings(content);
   const config = { ...DEFAULTS };
   const explicitKeys = new Set();
 
@@ -43,4 +47,4 @@ function loadConfig(configPath) {
   return config;
 }
 
-module.exports = { loadConfig, DEFAULTS };
+module.exports = { loadConfig, parseConfig, DEFAULTS };

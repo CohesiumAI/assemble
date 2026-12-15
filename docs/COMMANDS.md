@@ -4,6 +4,8 @@
 
 ---
 
+In Codex, invoke the generated project skills with `$go`, `$help` or `$review`. The slash commands in this guide use Claude Code syntax. See [platform-specific instructions](PLATFORMS.md).
+
 ## Quick Summary
 
 | Category | Count | Description |
@@ -135,17 +137,17 @@ In addition to the in-session commands above, Assemble provides CLI utilities:
 
 | Command | Description |
 |---------|-------------|
-| `npx cohesiumai-assemble doctor` | Health check: verifies config, generated files, Node.js version (15 checks) |
-| `npx cohesiumai-assemble doctor --fix` | Health check + auto-repair of fixable issues |
-| `npx cohesiumai-assemble diff` | Dry run: shows what files would be created/modified without generating |
-| `npx cohesiumai-assemble ls` | List active agents, workflows, skills, and configuration |
-| `npx cohesiumai-assemble import <path>` | Import a skill file into `.assemble/skills/` for next generation |
+| `npx cohesiumai-assemble@beta doctor` | Health check: verifies config, generated files, Node.js version (15 checks) |
+| `npx cohesiumai-assemble@beta doctor --fix` | Health check + auto-repair of fixable issues |
+| `npx cohesiumai-assemble@beta diff` | Dry run: shows what files would be created/modified without generating |
+| `npx cohesiumai-assemble@beta ls` | List active agents, workflows, skills, and configuration |
+| `npx cohesiumai-assemble@beta import <path>` | Import a skill file into `.assemble/skills/` for next generation |
 
 ### Doctor
 
 ```bash
-npx cohesiumai-assemble doctor              # diagnostic only
-npx cohesiumai-assemble doctor --fix        # diagnostic + auto-repair
+npx cohesiumai-assemble@beta doctor              # diagnostic only
+npx cohesiumai-assemble@beta doctor --fix        # diagnostic + auto-repair
 node bin/doctor.js --project /path      # target a specific project
 ```
 
@@ -171,18 +173,30 @@ Runs 15 health checks across the entire installation:
 
 **Also available as an in-session skill**: `/doctor` or `/doctor fix` inside any supported IDE/CLI.
 
-### Diff
+### Update and restore
+
+Run from the target project or add `--project <dir>` to each command.
 
 ```bash
-npx cohesiumai-assemble diff
+npx cohesiumai-assemble@beta diff          # alias --diff
+npx cohesiumai-assemble@beta --update
+npx cohesiumai-assemble@beta restore --list
+npx cohesiumai-assemble@beta restore <id>
 ```
 
-Shows what files would be created (new) or modified (existing) without actually regenerating. Useful for previewing changes before `--update`.
+1. Preview the actual additions, replacements, removals and unchanged count. Rendering uses temporary storage. The project and the Windsurf profile stay untouched. Project JavaScript plugins require explicit `--allow-plugins` and run as trusted code. Use identical flags for preview and update.
+2. Review the plan before confirming. Cancelling leaves legacy configuration and pending choices untouched. With no terminal the update runs automatically, keeping defaults for missing options. If platforms share a file, the last selected adapter wins and Assemble prints a warning.
+3. Before replacing or removing files, Assemble saves the originals in `.assemble/backups/<id>/`, including changed configuration and manifests. A backup failure stops the update. A new installation that only adds files needs no backup. Repeating an unchanged update creates no backup.
+4. To undo, copy the full ID printed during the update or listed by `restore --list` (oldest first). Restoration verifies SHA-256 hashes, reinstates previous versions and removes files added by the update. If a target has since changed, restoration stops before writing anything. Save your newer edits elsewhere and reconcile the reported files before retrying.
+
+Backups contain private project data in clear text. On Windows they inherit the directory permissions. They stay local, have a Git ignore rule and are excluded from the Assemble package. Keep them out of shared archives. Each inventory maps paths to content stored under their previous SHA-256 hash. Retain backups until you no longer need to revert. Only restore trusted backups you created yourself.
+
+The transaction covers generated project files. Explicit Windsurf profile registration runs separately after success. An intercepted write failure triggers rollback. A power loss can interrupt a multi-file update, so keep ordinary project backups too. If automatic recovery cannot finish, preserve the inventory and the original files in the backup directory.
 
 ### Ls
 
 ```bash
-npx cohesiumai-assemble ls
+npx cohesiumai-assemble@beta ls
 ```
 
 Lists the current active configuration: profile, platforms, agents, workflows, governance, and any custom agents/skills.
@@ -190,7 +204,7 @@ Lists the current active configuration: profile, platforms, agents, workflows, g
 ### Import
 
 ```bash
-npx cohesiumai-assemble import ./my-custom-skill.md
+npx cohesiumai-assemble@beta import ./my-custom-skill.md
 ```
 
 Copies a skill file into `.assemble/skills/`. The skill must have YAML frontmatter with at least a `name` field. Run `--update` after importing.
