@@ -1,7 +1,7 @@
 # Assemble status
 
-- **Published** — [v1.1.2-beta.6](https://github.com/CohesiumAI/assemble/releases/tag/v1.1.2-beta.6) on July 10, 2026.
-- **Delivered** — Native Codex support, safer generated paths and improved MCP installation.
-- **Pending release** — Actual change previews, local backups and guarded restoration.
-- **In progress** — Beta.7 verification. The wider V2 research project is paused.
-- **Next** — Publish beta.7 after the Windows and Linux test matrix and package checks pass.
+- **Published** — [v1.1.2-beta.7 on GitHub](https://github.com/CohesiumAI/assemble/releases/tag/v1.1.2-beta.7) on December 15, 2026. [Download the verified archive](https://github.com/CohesiumAI/assemble/releases/download/v1.1.2-beta.7/cohesiumai-assemble-1.1.2-beta.7.tgz).
+- **Delivered** — Real file previews, automatic local backups and guarded restoration. [Windows and Linux checks passed](https://github.com/CohesiumAI/assemble/actions/runs/49552553263).
+- **Unpublished** — No outstanding product changes. [npm publication](https://github.com/CohesiumAI/assemble/actions/runs/49553022543) is pending authorization. The npm beta channel still serves beta.6.
+- **In progress** — Evaluating initial context size in Codex. The larger V2 research project is paused.
+- **Next** — Publish the verified beta.7 archive to npm, then reduce Codex startup instructions and surface truncation in the installation check.

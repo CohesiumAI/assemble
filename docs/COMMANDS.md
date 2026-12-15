@@ -175,6 +175,8 @@ Runs 15 health checks across the entire installation:
 
 ### Update and restore
 
+> For beta.7, use the [direct GitHub command](../README.md#install-beta7-from-github) in place of `npx cohesiumai-assemble@beta` until [npm publication is confirmed](../STATUS.md).
+
 Run from the target project or add `--project <dir>` to each command.
 
 ```bash

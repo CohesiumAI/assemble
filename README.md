@@ -114,29 +114,30 @@ For humans: `@professor-x` is also easier to remember than `@product-manager-age
 
 ## Quick Start
 
-### Using NPX (recommended)
+### Install beta.7 from GitHub
+
+The [GitHub release](https://github.com/CohesiumAI/assemble/releases/tag/v1.1.2-beta.7) is available. The npm beta channel still serves beta.6. For beta.7, use the direct command below in your project. It also works with the options in this guide in place of `npx cohesiumai-assemble@beta`.
 
 ```bash
-npx cohesiumai-assemble@beta
+npx --package=https://github.com/CohesiumAI/assemble/releases/download/v1.1.2-beta.7/cohesiumai-assemble-1.1.2-beta.7.tgz cohesiumai-assemble
 ```
-
-The explicit `@beta` selects the beta channel. Running the command without a channel can install an older version.
 
 ### Updating an existing project
 
 ```bash
-npx cohesiumai-assemble@beta diff
-npx cohesiumai-assemble@beta --update
-npx cohesiumai-assemble@beta restore --list
-npx cohesiumai-assemble@beta restore <id>
+npx --package=https://github.com/CohesiumAI/assemble/releases/download/v1.1.2-beta.7/cohesiumai-assemble-1.1.2-beta.7.tgz cohesiumai-assemble diff
+npx --package=https://github.com/CohesiumAI/assemble/releases/download/v1.1.2-beta.7/cohesiumai-assemble-1.1.2-beta.7.tgz cohesiumai-assemble --update
+npx --package=https://github.com/CohesiumAI/assemble/releases/download/v1.1.2-beta.7/cohesiumai-assemble-1.1.2-beta.7.tgz cohesiumai-assemble restore --list
 ```
+
+To undo an update, replace `restore --list` with `restore <id>` using the ID printed after the update. You can also [download the archive](https://github.com/CohesiumAI/assemble/releases/download/v1.1.2-beta.7/cohesiumai-assemble-1.1.2-beta.7.tgz) and pass its absolute path to `--package`.
 
 Updates replace changed generated files after saving local copies. Restore refuses to overwrite subsequent edits. Keep the private `.assemble/backups/` directory on your machine. Read the [recovery instructions](docs/COMMANDS.md#update-and-restore) before upgrading.
 
 ### Using Bash (macOS/Linux)
 
 > **Security note:** Piping `curl` into `bash` executes remote code without verification.
-> We recommend using `npx cohesiumai-assemble@beta` instead. If you prefer the bash installer,
+> We recommend the GitHub package command above. If you prefer the bash installer,
 > download and inspect it first:
 
 ```bash
@@ -182,7 +183,7 @@ The interactive installer guides you through:
 ## Quick Demo
 
 ```bash
-$ npx cohesiumai-assemble@beta
+$ npx --package="/path/to/cohesiumai-assemble-1.1.2-beta.7.tgz" cohesiumai-assemble
 
 🦸 Assemble — AI Agent Orchestrator
 
